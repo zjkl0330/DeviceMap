@@ -5,6 +5,10 @@
 支持 vivo（find.vivo.com.cn）和 OPPO / HeyTap（find.heytap.com）两家云服务的会话复用，
 不依赖浏览器插件，装好 APK 之后登录一次即可长期使用。
 
+## 文档
+
+- [开发手册](docs/DEVELOPMENT.md) — 架构、接口协议、坐标系、调试、扩展点
+
 ## 目录
 
 ```

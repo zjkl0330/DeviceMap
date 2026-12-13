@@ -177,6 +177,13 @@ html,body{margin:0;padding:0;height:100%;overflow:hidden;background:var(--bg);
 :root[data-layer="satellite"] .leaflet-control-attribution{
   background:rgba(10,14,20,.8)!important;color:#c8d0da!important}
 
+/* 暗色 / 灰度底图：同一套瓦片，用滤镜调出来 */
+:root[data-layer="dark"] .leaflet-tile-pane{
+  filter:invert(1) hue-rotate(180deg) brightness(.95) contrast(.92) saturate(.7)}
+:root[data-layer="dark"] .leaflet-container{background:#12161c}
+:root[data-layer="gray"] .leaflet-tile-pane{
+  filter:grayscale(1) brightness(1.04) contrast(.95)}
+
 /* 连线 */
 .leaflet-container{background:var(--map-bg);font-family:inherit}
 .leaflet-control-attribution{background:var(--btn-bg)!important;
