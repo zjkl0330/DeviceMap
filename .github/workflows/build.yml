@@ -31,15 +31,28 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: 安装 Android SDK 工具
-        uses: android-actions/setup-android@v3
-
-      - name: 安装构建组件
+      - name: 定位 / 准备 Android SDK
         run: |
+          # ubuntu runner 自带 SDK，没有就下载 commandline-tools
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$SDK/cmdline-tools" ] && [ ! -x "$SDK/tools/bin/sdkmanager" ]; then
+            echo "未找到预装 SDK，下载 commandline-tools"
+            SDK="$HOME/android-sdk"
+            mkdir -p "$SDK/cmdline-tools"
+            curl -fsSL -o /tmp/clt.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+            unzip -q /tmp/clt.zip -d "$SDK/cmdline-tools"
+            mv "$SDK/cmdline-tools/cmdline-tools" "$SDK/cmdline-tools/latest"
+          fi
+          echo "ANDROID_SDK_ROOT=$SDK" >> $GITHUB_ENV
+          echo "ANDROID_HOME=$SDK"     >> $GITHUB_ENV
+          SDKMGR=$(ls "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)
+          [ -z "$SDKMGR" ] && SDKMGR="$SDK/tools/bin/sdkmanager"
+          echo "SDK=$SDK"; echo "sdkmanager=$SDKMGR"
+          echo "SDKMGR=$SDKMGR" >> $GITHUB_ENV
           # 30.0.3 是最后一个自带 dx 的 build-tools，与本地验证过的路径一致
-          sdkmanager --install "platforms;android-31" "build-tools;30.0.3"
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
-          ls "$ANDROID_SDK_ROOT/build-tools/30.0.3" | grep -E "^(aapt2|dx|zipalign|apksigner)$"
+          yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
+          "$SDKMGR" --install "platforms;android-31" "build-tools;30.0.3" 2>&1 | tail -5
+          ls "$SDK/build-tools/30.0.3" | grep -E "^(aapt2|dx|zipalign|apksigner)$"
 
       - name: 确定版本号
         id: ver
@@ -80,7 +93,7 @@ jobs:
           cd app
           APK=$(ls -t DeviceMap-v*.apk | head -1)
           echo "产物: $APK"
-          "$ANDROID_SDK_ROOT/build-tools/30.0.3/apksigner" verify --verbose "$APK" | head -5
+          "$ANDROID_SDK_ROOT/build-tools/30.0.3/apksigner" verify --verbose "$APK" 2>&1 | head -5
           # 确认没有意外打包进去的账号文件
           if unzip -l "$APK" | grep -q "assets/seed"; then
             echo "::error::APK 里含有账号种子文件，拒绝发布"
