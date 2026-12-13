@@ -1,0 +1,37 @@
+# 账号与凭据 —— 绝不入库
+seed_account.json
+seed_oppo.json
+acc_seed.json
+oppo_seed.json
+acc_blob.txt
+*.cookie
+*.cookies
+cookies.json
+
+# 构建产物
+*.apk
+*.idsig
+*.dex
+*.zip
+app/classes/
+app/base.apk
+app/stage.apk
+app/aligned.apk
+
+# 签名
+*.keystore
+*.jks
+*.p12
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# 编辑器 / 系统
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.bak

@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0d1117" id="metaTheme">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="stylesheet" href="/leaflet.css">
+<link rel="stylesheet" href="/app.css">
+<title>设备地图</title>
+</head>
+<body>
+
+<div id="map"></div>
+
+<header class="topbar">
+  <div class="title">
+    <span class="dot" id="statusDot"></span>
+    <span>设备地图</span>
+    <span class="ver" id="verTag"></span>
+  </div>
+  <div class="actions">
+    <button id="btnAccount" class="icon-btn" title="账号">👤</button>
+    <button id="btnRefresh" class="icon-btn" title="刷新">⟳</button>
+    <button id="btnMore" class="icon-btn" title="更多">⋯</button>
+  </div>
+</header>
+
+<div id="banner" class="banner hidden"></div>
+
+<!-- 底部卡片：两台设备的距离 -->
+<section id="sheet" class="sheet">
+  <div class="grabber"></div>
+  <div class="sheet-body">
+    <div class="dist-row">
+      <div class="dist-main">
+        <span id="distValue">—</span>
+        <span id="distUnit"></span>
+      </div>
+      <div class="dist-side">
+        <div id="distDir" class="dir">—</div>
+        <div id="distAt" class="at">—</div>
+      </div>
+    </div>
+
+    <div id="devList" class="dev-list"></div>
+
+    <div class="legend" id="legend"></div>
+
+    <div class="row-actions">
+      <button class="action" id="btnRecenter">居中</button>
+      <button class="action" id="btnHere">我在这</button>
+      <button class="action" id="btnFollow" aria-pressed="true">跟随</button>
+    </div>
+  </div>
+</section>
+
+<!-- 详情面板 -->
+<div id="panel" class="panel hidden">
+  <div class="panel-head">
+    <span id="panelTitle">详情</span>
+    <button id="btnPanelClose" class="icon-btn">✕</button>
+  </div>
+  <div id="panelBody" class="panel-body"></div>
+</div>
+
+<!-- 设位置弹层 -->
+<div id="modal" class="modal hidden">
+  <div class="modal-card">
+    <h3>设定我的位置</h3>
+    <p class="hint">在地图 App 里长按你的位置 → 分享 → 复制链接，粘贴到这里。也可以直接填经纬度。</p>
+    <textarea id="hereInput" rows="3" placeholder="https://uri.amap.com/marker?position=114.9280,25.8330&#10;或 25.8330,114.9280"></textarea>
+    <div class="modal-actions">
+      <button id="btnHereCancel" class="action">取消</button>
+      <button id="btnHereSave" class="action primary">保存</button>
+    </div>
+    <button id="btnGps" class="action ghost" style="width:100%;margin-top:9px">📍 用这台手机的定位</button>
+    <div id="hereError" class="err hidden"></div>
+  </div>
+</div>
+
+<!-- 账号面板 -->
+<div id="accPanel" class="panel hidden">
+  <div class="panel-head">
+    <span>账号与设备</span>
+    <button id="btnAccClose" class="icon-btn">✕</button>
+  </div>
+  <div id="accBody" class="panel-body"></div>
+</div>
+
+<!-- 登录弹层 -->
+<div id="loginModal" class="modal hidden">
+  <div class="modal-frame">
+    <div class="login-head">
+      <span id="loginTitle">登录 vivo 账号</span>
+      <button id="btnLoginClose" class="icon-btn">✕</button>
+    </div>
+    <div id="loginBar" class="login-bar hidden">
+      <span class="spin"></span><span id="loginBarText">登录成功后此处会自动完成</span>
+    </div>
+    <iframe id="loginFrame" src="about:blank"></iframe>
+    <div class="login-foot">
+      <button id="btnGrabEdge" class="action">从 Edge 导入已登录账号</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script src="/leaflet.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
