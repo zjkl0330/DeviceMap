@@ -10,10 +10,33 @@ VER="${1:-1.4.0}"
 CODE="${2:-5}"
 STAMP="$(date +%m%d-%H%M)"
 BUILT="$(date '+%Y-%m-%d %H:%M')"
-SDK=/usr/lib/android-sdk
-BT="$SDK/build-tools/debian"
+# SDK 定位：优先环境变量，其次常见安装路径
+SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+[ -z "$SDK" ] && for d in /usr/lib/android-sdk "$HOME/Android/Sdk" "$HOME/android-sdk"; do
+  [ -d "$d" ] && SDK="$d" && break
+done
+[ -z "$SDK" ] && { echo "找不到 Android SDK，请设 ANDROID_SDK_ROOT"; exit 1; }
+
+# build-tools：取版本号最大的一个
+BT=""
+for d in "$SDK"/build-tools/*/; do
+  [ -x "$d/aapt2" ] || continue
+  BT="${d%/}"
+done
+[ -z "$BT" ] && { echo "在 $SDK/build-tools 下找不到 build-tools"; exit 1; }
+
+# platform jar：优先 android-31，否则取任意最新
 JAR="$SDK/platforms/android-31/android.jar"
-DX="$BT/dx"
+if [ ! -f "$JAR" ]; then
+  for d in "$SDK"/platforms/*/; do [ -f "$d/android.jar" ] && JAR="$d/android.jar"; done
+fi
+[ -f "$JAR" ] && echo "SDK  $SDK" && echo "BT   $BT" && echo "JAR  $JAR"
+
+AAPT2="$BT/aapt2"; [ -x "$AAPT2" ] || AAPT2=aapt2
+DX="$BT/dx"; [ -x "$DX" ] || DX=$(command -v dx || true)
+D8="$BT/d8"; [ -x "$D8" ] || D8=$(command -v d8 || true)
+ZIPALIGN="$BT/zipalign"; [ -x "$ZIPALIGN" ] || ZIPALIGN=zipalign
+APKSIGNER="$BT/apksigner"; [ -x "$APKSIGNER" ] || APKSIGNER=apksigner
 
 echo "构建 设备地图 v$VER (code $CODE) @ $BUILT"
 
@@ -39,8 +62,8 @@ cp ../python/web/index.html         assets/
 
 # 2. 资源
 rm -f res.zip
-aapt2 compile --dir res -o res.zip >/dev/null
-aapt2 link -o base.apk -I "$JAR" \
+"$AAPT2" compile --dir res -o res.zip >/dev/null
+"$AAPT2" link -o base.apk -I "$JAR" \
   --manifest AndroidManifest.xml -R res.zip --auto-add-overlay \
   -A assets >/dev/null
 
@@ -49,7 +72,16 @@ rm -rf classes classes.dex
 mkdir -p classes
 javac -source 8 -target 8 -bootclasspath "$JAR" -d classes \
   src/com/zjkl/devicemap/*.java 2>&1 | grep -vE "obsolete|Xlint|deprecat|^Note|warning" || true
-"$DX" --dex --output=classes.dex classes >/dev/null
+# dx 在新版 build-tools 里已被移除，回退到 d8
+if [ -n "$DX" ]; then
+  "$DX" --dex --output=classes.dex classes >/dev/null
+elif [ -n "$D8" ]; then
+  jar cf classes.jar -C classes .
+  "$D8" --lib "$JAR" --min-api 26 --output . classes.jar >/dev/null
+  rm -f classes.jar
+else
+  echo "找不到 dx 或 d8"; exit 1
+fi
 
 # 4. 打包 + 签名（缺 keystore 时自动生成一个本地调试签名）
 if [ ! -f debug.keystore ]; then
@@ -61,12 +93,12 @@ fi
 
 cp base.apk stage.apk
 zip -q stage.apk classes.dex
-zipalign -f 4 stage.apk aligned.apk
-apksigner sign --ks debug.keystore --ks-pass pass:android --key-pass pass:android \
+"$ZIPALIGN" -f 4 stage.apk aligned.apk
+"$APKSIGNER" sign --ks debug.keystore --ks-pass pass:android --key-pass pass:android \
   --ks-key-alias devicemap --out DeviceMap.apk aligned.apk
 
 # 5. 校验
-apksigner verify DeviceMap.apk >/dev/null || { echo "签名校验失败"; exit 1; }
+"$APKSIGNER" verify DeviceMap.apk >/dev/null || { echo "签名校验失败"; exit 1; }
 
 # 6. 带版本名的副本 + 部署
 OUT="DeviceMap-v$VER-$STAMP.apk"

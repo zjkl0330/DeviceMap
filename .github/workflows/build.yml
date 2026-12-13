@@ -1,0 +1,106 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '版本号（如 3.1.1）'
+        required: false
+      version_code:
+        description: '版本代码（整数，如 34）'
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: 安装 Android SDK 工具
+        uses: android-actions/setup-android@v3
+
+      - name: 安装构建组件
+        run: |
+          # 30.0.3 是最后一个自带 dx 的 build-tools，与本地验证过的路径一致
+          sdkmanager --install "platforms;android-31" "build-tools;30.0.3"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          ls "$ANDROID_SDK_ROOT/build-tools/30.0.3" | grep -E "^(aapt2|dx|zipalign|apksigner)$"
+
+      - name: 确定版本号
+        id: ver
+        run: |
+          if [ -n "${{ github.event.inputs.version }}" ]; then
+            VER="${{ github.event.inputs.version }}"
+            CODE="${{ github.event.inputs.version_code }}"
+          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            VER="${GITHUB_REF_NAME#v}"
+            CODE=""
+          else
+            VER=""
+            CODE=""
+          fi
+
+          # 从清单读取当前版本，没有输入就自增
+          CUR_CODE=$(grep -oE 'android:versionCode="[0-9]+"' app/AndroidManifest.xml | grep -oE '[0-9]+')
+          CUR_VER=$(grep -oE 'android:versionName="[^"]*"' app/AndroidManifest.xml | sed 's/.*="//;s/"//')
+
+          if [ -z "$VER" ]; then
+            MAJOR=$(echo "$CUR_VER" | cut -d. -f1)
+            MINOR=$(echo "$CUR_VER" | cut -d. -f2)
+            VER="$MAJOR.$MINOR.$(( $(echo "$CUR_VER" | cut -d. -f3) + 1 ))"
+          fi
+          [ -z "$CODE" ] && CODE=$((CUR_CODE + 1))
+
+          echo "version=$VER" >> $GITHUB_OUTPUT
+          echo "code=$CODE"  >> $GITHUB_OUTPUT
+          echo "版本 $VER (code $CODE)"
+
+      - name: 构建 APK
+        run: |
+          cd app
+          sh build.sh "${{ steps.ver.outputs.version }}" "${{ steps.ver.outputs.code }}"
+
+      - name: 校验产物
+        run: |
+          cd app
+          APK=$(ls -t DeviceMap-v*.apk | head -1)
+          echo "产物: $APK"
+          "$ANDROID_SDK_ROOT/build-tools/30.0.3/apksigner" verify --verbose "$APK" | head -5
+          # 确认没有意外打包进去的账号文件
+          if unzip -l "$APK" | grep -q "assets/seed"; then
+            echo "::error::APK 里含有账号种子文件，拒绝发布"
+            exit 1
+          fi
+          echo "APK_SIZE=$(wc -c < "$APK")" >> $GITHUB_ENV
+          echo "APK_NAME=$APK" >> $GITHUB_ENV
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: DeviceMap-apk
+          path: app/DeviceMap-v*.apk
+          retention-days: 30
+
+      - name: 附加到 Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: app/DeviceMap-v*.apk
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

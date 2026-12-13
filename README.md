@@ -73,3 +73,21 @@ App 内的做法是在 WebView 里打开官方登录页，登录成功后读取 
 ## 免责
 
 本项目仅用于查看**自己账号下**的设备位置。请使用你自己的账号，不要用于他人设备。
+
+## 自动构建（GitHub Actions）
+
+`.github/workflows/build.yml` 会在每次 push 到 `main`、提 PR、或手动触发时构建 APK。
+
+- **普通推送**：版本号自动递增补丁位（`3.1.0` → `3.1.1`），APK 作为 artifact 保留 30 天
+- **打 tag**（如 `git tag v3.2.0 && git push origin v3.2.0`）：按 tag 版本号构建，并自动附加到对应的 Release
+- **手动触发**：在 Actions 页面点 `Run workflow`，可指定版本号和版本代码
+
+构建在 `build-tools;30.0.3` 上执行——这是最后一个自带 `dx` 的版本，与本地验证过的工具链一致。
+`build.sh` 也会在只有 `d8`、没有 `dx` 的环境下自动回退。
+
+CI 里有一道强制检查：如果 APK 内出现 `assets/seed_*` 文件，构建直接失败，防止账号误打包。
+
+## 版本归档
+
+历史版本（v1.4.0 – v3.1.0，共 25 个 APK）在 [archive 预发布](https://github.com/zjkl0330/DeviceMap/releases/tag/archive-v1-v3)。
+其中 v2.3.0 及之后的包里原本内嵌了真实登录 Cookie，归档版本已剥离种子文件并重新签名。
