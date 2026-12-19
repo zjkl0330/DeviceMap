@@ -46,6 +46,10 @@ public class MainActivity extends Activity {
     private LocalServer server;
     private android.widget.Button satBtn;
     private android.widget.Button themeBtn;
+    /** 页面是否已加载完，用于决定何时启动实时定位。 */
+    private boolean pageReady;
+    /** 本次启动是否已经主动申请过定位权限，避免反复弹窗。 */
+    private boolean askedLocPermission;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -249,6 +253,9 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView v, String url) {
                 bar.setVisibility(View.GONE);
                 tip.setVisibility(View.GONE);
+                pageReady = true;
+                // 页面就绪后再起实时定位，否则推过去的坐标页面还收不到
+                startLiveLocation();
                 // 把状态栏/导航栏实际高度交给页面，页面据此留白（不放大黑边）
                 injectSafeArea(v);
                 // 问一次当前主题，让原生按钮对上界面的配色
@@ -273,7 +280,9 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {
         }
 
-        startLiveLocation();
+        // 先要权限。没有权限时 startLiveLocation 会直接静默返回，
+        // 页面就永远只能等用户手动点「我在这」——这正是之前位置一直不动的原因。
+        ensureLocationPermission();
 
         String start = getIntent().getStringExtra("url");
         // 带缓存戳，确保拿到 assets 里的最新页面
@@ -326,7 +335,22 @@ public class MainActivity extends Activity {
                 geoCallback.invoke(geoOrigin, ok, false);
                 geoCallback = null;
             }
-            if (!ok) Toast.makeText(this, "没定位权限，地图上只显示设备位置", Toast.LENGTH_LONG).show();
+            if (ok) {
+                // 拿到权限立刻起实时定位，不用等用户手动操作
+                startLiveLocation();
+            } else {
+                Toast.makeText(this, "没定位权限，地图上只显示设备位置", Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // 用户可能刚从系统设置里打开定位或授予权限，回来就补一次
+        ensureLocationPermission();
+        if (NativeLocation.hasPermission(this) && NativeLocation.isLocationEnabled(this)) {
+            startLiveLocation();
         }
     }
 
@@ -571,7 +595,7 @@ public class MainActivity extends Activity {
     private class BuildInfo {
         @android.webkit.JavascriptInterface
         public String version() {
-            return "3.1.0";
+            return "3.2.0";
         }
 
         @android.webkit.JavascriptInterface
@@ -585,7 +609,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    private static final String BUILD_TIME = "2026-12-06 17:12";
+    private static final String BUILD_TIME = "2026-12-19 23:27";
 
     /** 把定位结果推回网页。 */
     private void pushLocation(final String json) {
@@ -607,9 +631,42 @@ public class MainActivity extends Activity {
     private Runnable liveStop;
     private CoordPref coordPref;
 
+    /**
+     * 确保拿到定位权限。
+     *
+     * 之前只有页面里的 geolocation 被调用时才会走
+     * onGeolocationPermissionsShowPrompt 申请权限，但这个 App 用的是
+     * NativeLoc 桥直接问系统，压根不经过那条路径，于是权限永远没申请过，
+     * 定位一直静默失败。
+     */
+    private void ensureLocationPermission() {
+        if (Build.VERSION.SDK_INT < 23) {
+            // 6.0 以下权限在安装时授予
+            return;
+        }
+        if (NativeLocation.hasPermission(this)) {
+            return;
+        }
+        if (askedLocPermission) {
+            return;
+        }
+        askedLocPermission = true;
+        requestPermissions(new String[]{
+                android.Manifest.permission.ACCESS_FINE_LOCATION,
+                android.Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_LOC);
+    }
+
     /** 实时定位：位置有变化就推给页面，页面自动更新距离。 */
     private void startLiveLocation() {
+        if (!pageReady) {
+            // 页面还没就绪，推过去也没人收
+            return;
+        }
         if (!NativeLocation.hasPermission(this) || !NativeLocation.isLocationEnabled(this)) {
+            return;
+        }
+        if (liveStop != null) {
+            // 已经在监听，别重复注册
             return;
         }
         NativeLocation nl = new NativeLocation(this);

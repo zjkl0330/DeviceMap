@@ -537,10 +537,18 @@ function showMeDetail() {
     ${kv('来源', me.source)}
     ${kv('精度', `±${Math.round(me.accuracy || 0)} 米`)}
     ${kv('说明', me.detail)}
-    <h4>更换位置</h4>
-    <p class="hint">在地图 App 里长按你的位置 → 分享 → 复制链接，然后粘贴进来。</p>
-    <button class="action primary" id="panelHere">粘贴地图链接</button>
+    <h4>操作</h4>
+    <div class="theme-row">
+      <button class="theme-opt" id="panelLocate">重新定位</button>
+      <button class="theme-opt" id="panelCalib">校准偏移</button>
+    </div>
+    <button class="action ghost" id="panelHere" style="width:100%;margin-top:9px">
+      手动粘贴地图链接</button>
   `)
+  const lb = $('panelLocate')
+  if (lb) lb.onclick = () => { closePanel(); locateNow() }
+  const cb2 = $('panelCalib')
+  if (cb2) cb2.onclick = () => { closePanel(); openCalibrate() }
   const btn = $('panelHere')
   if (btn) btn.onclick = () => { closePanel(); openHereModal() }
 }
@@ -651,6 +659,46 @@ async function load(force) {
   }
 }
 
+/**
+ * 手动点「定位」：强制重新问一次系统位置。
+ * 重置重试计数，清掉「已完成」标记，让结果一定覆盖旧值。
+ */
+async function locateNow() {
+  if (!window.NativeLoc) {
+    toast('网页版请允许浏览器定位')
+    return
+  }
+  toast('定位中…')
+  autoLocateDone = false
+  autoLocateTries = 0
+  const r = await locateNative()
+  if (!r || !r.ok) {
+    toast(r && r.reason ? r.reason : '定位失败')
+    // 失败时给出手动兜底入口
+    if (confirm('取不到系统位置。要手动粘贴地图链接设定吗？')) openHereModal()
+    return
+  }
+  try {
+    await fetch('/api/locate-save', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        lat: r.lat, lon: r.lon,
+        accuracy: r.accuracy || 30,
+        source: r.provider || 'gps',
+      }),
+    })
+    autoLocateDone = true
+    follow = true
+    if ($('btnFollow')) $('btnFollow').setAttribute('aria-pressed', 'true')
+    firstFit = true
+    await load(true)
+    toast('已更新我的位置')
+  } catch {
+    toast('保存位置失败')
+  }
+}
+
 let autoLocateTries = 0
 const AUTO_LOCATE_MAX = 4     // 失败后最多重试几次
 let autoLocateDone = false
@@ -668,9 +716,14 @@ async function maybeAutoLocate() {
   if (!window.NativeLoc) return
   if (autoLocateTries >= AUTO_LOCATE_MAX) return
 
-  // 已经是系统定位了就不用再取
+  // 手动设定的位置优先：用户明确指定了坐标就别用 GPS 覆盖他
   const me = state.me
   const src = me && me.source
+  if (src === 'manual') {
+    autoLocateDone = true
+    return
+  }
+  // 已经是系统定位了就不用再取
   if (src === 'gps' || src === 'network' || src === 'fused' || src === 'passive') {
     autoLocateDone = true
     return
@@ -720,8 +773,8 @@ function bindUI() {
     else map.setView(pts[0], 16)
   }
 
-  $('btnHere').onclick = openHereModal
-  $('banner').onclick = openHereModal
+  $('btnLocate').onclick = locateNow
+  $('banner').onclick = locateNow
 
   $('btnFollow').onclick = () => {
     follow = !follow
