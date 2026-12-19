@@ -83,7 +83,18 @@ jobs:
           echo "code=$CODE"  >> $GITHUB_OUTPUT
           echo "版本 $VER (code $CODE)"
 
+      - name: 还原签名密钥
+        run: |
+          # 用固定的签名，保证每次构建出的包能互相覆盖安装
+          mkdir -p secrets
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > secrets/release.keystore
+          ls -la secrets/release.keystore
+
       - name: 构建 APK
+        env:
+          SIGN_KEYSTORE: secrets/release.keystore
+          SIGN_STOREPASS: devicemap
+          SIGN_ALIAS: devicemap
         run: |
           cd app
           sh build.sh "${{ steps.ver.outputs.version }}" "${{ steps.ver.outputs.code }}"
@@ -94,6 +105,8 @@ jobs:
           APK=$(ls -t DeviceMap-v*.apk | head -1)
           echo "产物: $APK"
           "$ANDROID_SDK_ROOT/build-tools/30.0.3/apksigner" verify --verbose "$APK" 2>&1 | head -5
+          echo "--- 签名指纹（应与以往一致）---"
+          "$ANDROID_SDK_ROOT/build-tools/30.0.3/apksigner" verify --print-certs "$APK" 2>&1 | grep "SHA-256"
           # 确认没有意外打包进去的账号文件
           if unzip -l "$APK" | grep -q "assets/seed"; then
             echo "::error::APK 里含有账号种子文件，拒绝发布"

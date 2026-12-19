@@ -83,19 +83,43 @@ else
   echo "找不到 dx 或 d8"; exit 1
 fi
 
-# 4. 打包 + 签名（缺 keystore 时自动生成一个本地调试签名）
-if [ ! -f debug.keystore ]; then
-  echo "生成 debug.keystore"
-  keytool -genkeypair -keystore debug.keystore -alias devicemap \
-    -storepass android -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
-    -dname "CN=DeviceMap, OU=Dev, O=DeviceMap, L=NA, ST=NA, C=CN" >/dev/null 2>&1
+# 4. 打包 + 签名
+#
+# 关键：必须始终用同一个签名，否则新包装不上旧包（INSTALL_FAILED_UPDATE_INCOMPATIBLE）。
+# 之前没 keystore 就现场生成一个，等于每台机器、每次 CI 都是新身份，
+# 换机安装或覆盖安装必然冲突。
+#
+# 查找顺序：
+#   1. $SIGN_KEYSTORE 环境变量（CI 用 secret 注入）
+#   2. ../secrets/release.keystore（本地固定签名）
+#   3. ./debug.keystore（旧版本遗留，保持兼容）
+KS=""
+for cand in "${SIGN_KEYSTORE:-}" ../secrets/release.keystore debug.keystore; do
+  if [ -n "$cand" ] && [ -f "$cand" ]; then KS="$cand"; break; fi
+done
+
+if [ -z "$KS" ]; then
+  # 一个也没有：生成到固定位置并明确告知，下次就不会再变
+  mkdir -p ../secrets
+  KS=../secrets/release.keystore
+  echo "首次生成固定签名 $KS —— 请备份，丢掉后无法覆盖安装"
+  keytool -genkeypair -keystore "$KS" -alias devicemap \
+    -storepass devicemap -keypass devicemap -keyalg RSA -keysize 2048 -validity 10950 \
+    -dname "CN=DeviceMap, OU=zjkl, O=zjkl, L=Beijing, ST=Beijing, C=CN" >/dev/null 2>&1
 fi
+
+KS_PASS="${SIGN_STOREPASS:-devicemap}"
+KS_ALIAS="${SIGN_ALIAS:-devicemap}"
+case "$KS" in
+  *debug.keystore) KS_PASS=android ;;
+esac
+echo "签名  $KS (alias=$KS_ALIAS)"
 
 cp base.apk stage.apk
 zip -q stage.apk classes.dex
 "$ZIPALIGN" -f 4 stage.apk aligned.apk
-"$APKSIGNER" sign --ks debug.keystore --ks-pass pass:android --key-pass pass:android \
-  --ks-key-alias devicemap --out DeviceMap.apk aligned.apk
+"$APKSIGNER" sign --ks "$KS" --ks-pass "pass:$KS_PASS" --key-pass "pass:$KS_PASS" \
+  --ks-key-alias "$KS_ALIAS" --out DeviceMap.apk aligned.apk
 
 # 5. 校验
 "$APKSIGNER" verify DeviceMap.apk >/dev/null || { echo "签名校验失败"; exit 1; }
