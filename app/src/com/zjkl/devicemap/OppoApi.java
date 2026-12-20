@@ -188,6 +188,37 @@ public class OppoApi {
         return data == null ? new JSONArray() : data;
     }
 
+    /** 逐个尝试候选字段名取第一个有效整数，取不到返回 -1。 */
+    private static int firstInt(JSONObject o, String... keys) {
+        if (o == null) return -1;
+        for (String k : keys) {
+            if (!o.has(k)) continue;
+            Object v = o.opt(k);
+            if (v == null || v == JSONObject.NULL) continue;
+            if (v instanceof Number) return ((Number) v).intValue();
+            String t = String.valueOf(v).trim().replace("%", "");
+            try {
+                return (int) Double.parseDouble(t);
+            } catch (Exception ignored) {
+            }
+        }
+        return -1;
+    }
+
+    /** 布尔字段可能是 1/"1"/true/"true"，统一判断。 */
+    private static boolean truthy(JSONObject o, String... keys) {
+        if (o == null) return false;
+        for (String k : keys) {
+            if (!o.has(k)) continue;
+            Object v = o.opt(k);
+            if (v == null || v == JSONObject.NULL) continue;
+            if (v instanceof Boolean) return (Boolean) v;
+            String t = String.valueOf(v).trim();
+            if ("1".equals(t) || "true".equalsIgnoreCase(t)) return true;
+        }
+        return false;
+    }
+
     /** 规整成统一结构。 */
     public JSONArray normalized() throws ApiException {
         JSONArray raw = devices();
@@ -226,6 +257,23 @@ public class OppoApi {
                 x.put("poi_time", d.optString("poiTime"));
                 x.put("sim1", d.optString("phoneNumber1"));
                 x.put("sim2", d.optString("phoneNumber2"));
+
+                // 电量。之前完全没解析，前端只能显示"—"。
+                // OPPO 云服务的 key 没有公开文档，把常见写法都兜一遍。
+                JSONObject bat = d.optJSONObject("batteryInfo");
+                if (bat == null) bat = d.optJSONObject("battery");
+                JSONObject src = bat != null ? bat : d;
+                int lvl = firstInt(src, "batteryCapacity", "batteryLevel",
+                        "batteryPercent", "capacity", "power", "electricity",
+                        "electricQuantity", "battery");
+                if (lvl >= 0) {
+                    x.put("batteryLevel", lvl + "%");
+                    x.put("batteryRaw", lvl);
+                }
+                x.put("lowBattery", truthy(src, "isLowBattery", "lowBattery"));
+                x.put("powerSaving", truthy(src, "isPowerSavingMode",
+                        "powerSaving", "powerSaveMode"));
+                x.put("charging", truthy(src, "isCharging", "charging"));
                 x.put("radius", JSONObject.NULL);
                 x.put("located_at", 0);
                 out.put(x);

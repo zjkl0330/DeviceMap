@@ -1163,6 +1163,8 @@ function openPlatformLogin(platform) {
   if (window.AppNav && window.AppNav.open) {
     try {
       localStorage.setItem('pendingLogin', platform)
+      // 原生侧记下平台，登录完成后自动带回主页
+      if (window.AppNav.platform) window.AppNav.platform(platform)
       window.AppNav.open(LOGIN_URL[platform])
       return
     } catch {}

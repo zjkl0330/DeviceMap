@@ -70,8 +70,24 @@ rm -f res.zip
 # 3. 代码
 rm -rf classes classes.dex
 mkdir -p classes
-javac -source 8 -target 8 -bootclasspath "$JAR" -d classes \
-  src/com/zjkl/devicemap/*.java 2>&1 | grep -vE "obsolete|Xlint|deprecat|^Note|warning" || true
+# 注意：这里必须让编译失败真的失败。
+# 之前写成 `| grep ... || true`，javac 报错被 grep 的退出码吞掉，
+# 脚本照样往下走并产出一个基于空 classes 目录的坏 APK。
+JAVAC_ERR=$(mktemp)
+if ! javac -source 8 -target 8 -bootclasspath "$JAR" -d classes \
+    src/com/zjkl/devicemap/*.java 2>"$JAVAC_ERR"; then
+  echo "编译失败："
+  grep -vE "obsolete|Xlint|deprecat|^Note|warning" "$JAVAC_ERR" || cat "$JAVAC_ERR"
+  rm -f "$JAVAC_ERR"
+  exit 1
+fi
+grep -vE "obsolete|Xlint|deprecat|^Note|warning" "$JAVAC_ERR" || true
+rm -f "$JAVAC_ERR"
+
+# 产物必须确实生成了，否则后面的 dex 会打出空包
+if [ -z "$(find classes -name '*.class' -print -quit 2>/dev/null)" ]; then
+  echo "编译没有产出任何 class 文件"; exit 1
+fi
 # dx 在新版 build-tools 里已被移除，回退到 d8
 if [ -n "$DX" ]; then
   "$DX" --dex --output=classes.dex classes >/dev/null

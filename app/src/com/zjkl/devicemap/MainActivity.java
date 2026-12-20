@@ -46,10 +46,13 @@ public class MainActivity extends Activity {
     private LocalServer server;
     private android.widget.Button satBtn;
     private android.widget.Button themeBtn;
+    private android.widget.Button homeBtn;
     /** 页面是否已加载完，用于决定何时启动实时定位。 */
     private boolean pageReady;
     /** 本次启动是否已经主动申请过定位权限，避免反复弹窗。 */
     private boolean askedLocPermission;
+    /** 正在登录的平台（vivo/oppo），非空表示处在登录流程中。 */
+    private String loginPlatform;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -133,6 +136,24 @@ public class MainActivity extends Activity {
         slp.gravity = android.view.Gravity.END | android.view.Gravity.TOP;
         slp.setMargins(0, dp(96), dp(14), 0);
         root.addView(satBtn, slp);
+
+        // 「回 App」浮动按钮：只在离开自家页面时出现。
+        // 用户点了 vivo / OPPO 登录，登录完停在云服务里，需要一个明确的出口。
+        homeBtn = makeFab("⌂", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                loginPlatform = null;
+                if (web != null) {
+                    web.loadUrl(HOST + "/?v=" + System.currentTimeMillis());
+                }
+            }
+        });
+        homeBtn.setVisibility(View.GONE);
+        FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(dp(46), dp(46));
+        hlp.rightMargin = dp(14);
+        hlp.topMargin = dp(70);
+        hlp.gravity = android.view.Gravity.TOP | android.view.Gravity.RIGHT;
+        root.addView(homeBtn, hlp);
 
         themeBtn = makeFab("🌙", new View.OnClickListener() {
             @Override
@@ -253,7 +274,32 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView v, String url) {
                 bar.setVisibility(View.GONE);
                 tip.setVisibility(View.GONE);
-                pageReady = true;
+
+                // 登录流程结束：已经从账号页跳到云服务首页了，自动回家。
+                // 否则用户会停在 OPPO/vivo 的云服务界面里，退不出来也不知道怎么回。
+                if (loginPlatform != null && isLoginDone(url)) {
+                    loginPlatform = null;
+                    v.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            toastCenter("登录成功，正在返回");
+                            if (web != null) {
+                                web.loadUrl(HOST + "/?v=" + System.currentTimeMillis());
+                            }
+                        }
+                    }, 1200);
+                    return;
+                }
+
+                // 只在自家页面置位，登录页不算
+                if (url != null && url.startsWith(HOST)) {
+                    pageReady = true;
+                }
+                // 离开自家页面才显示「回 App」，页面上不挡操作
+                if (homeBtn != null) {
+                    homeBtn.setVisibility(
+                            url != null && url.startsWith(HOST) ? View.GONE : View.VISIBLE);
+                }
                 // 页面就绪后再起实时定位，否则推过去的坐标页面还收不到
                 startLiveLocation();
                 // 把状态栏/导航栏实际高度交给页面，页面据此留白（不放大黑边）
@@ -290,6 +336,13 @@ public class MainActivity extends Activity {
         web.loadUrl(url);
     }
 
+    /** 屏幕中下方一条短提示。 */
+    private void toastCenter(String msg) {
+        Toast t = Toast.makeText(this, msg, Toast.LENGTH_SHORT);
+        t.setGravity(android.view.Gravity.BOTTOM, 0, dp(120));
+        t.show();
+    }
+
     private void showTip() {
         tip.setVisibility(View.VISIBLE);
         tip.setText("连不上本机服务。\n\n"
@@ -313,6 +366,18 @@ public class MainActivity extends Activity {
             if (url.contains(d)) return true;
         }
         return false;
+    }
+
+    /**
+     * 登录成功后该落回哪些页面。
+     * 用户登录完停在云服务的设备列表里，会找不到回 App 的路，
+     * 所以命中这些页就自动带回家。
+     */
+    private static boolean isLoginDone(String url) {
+        if (url == null) return false;
+        return url.contains("find.vivo.com.cn")
+                || url.contains("cloud.heytap.com")
+                || url.contains("pagemodule");
     }
 
     private boolean handleUrl(String url) {
@@ -474,7 +539,23 @@ public class MainActivity extends Activity {
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
+                    // 记下正在登录哪家，登录完成后好自动带回家
+                    if (url != null) {
+                        loginPlatform = url.contains("heytap") || url.contains("oppo")
+                                ? "oppo" : "vivo";
+                    }
                     if (web != null) web.loadUrl(url);
+                }
+            });
+        }
+
+        /** 记下正在登录哪家平台。 */
+        @android.webkit.JavascriptInterface
+        public void platform(final String p) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    loginPlatform = p;
                 }
             });
         }
@@ -609,7 +690,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    private static final String BUILD_TIME = "2026-12-19 23:27";
+    private static final String BUILD_TIME = "2026-12-20 09:11";
 
     /** 把定位结果推回网页。 */
     private void pushLocation(final String json) {

@@ -265,13 +265,19 @@ public class VivoApi {
                 out.put("sim2", cleanPhone(sig.optString("simNumber2")));
             }
 
-            // 电量
+            // 电量。字段名各家 ROM/版本不一致，逐个兜一遍，别只认一个 key。
             JSONObject bat = d.optJSONObject("batteryInfo");
+            if (bat == null) bat = vo.optJSONObject("battery");
             if (bat != null) {
-                out.put("batteryLevel", bat.optString("batteryCapacity"));
-                out.put("lowBattery", "1".equals(bat.optString("isLowBattery")));
-                out.put("powerSaving", "1".equals(bat.optString("isPowerSavingMode")));
-                out.put("charging", "1".equals(bat.optString("isCharging")));
+                int lvl = firstInt(bat, "batteryCapacity", "batteryLevel",
+                        "capacity", "battery", "power", "percent", "level");
+                if (lvl >= 0) {
+                    out.put("batteryLevel", lvl + "%");
+                    out.put("batteryRaw", lvl);
+                }
+                out.put("lowBattery", truthy(bat, "isLowBattery", "lowBattery"));
+                out.put("powerSaving", truthy(bat, "isPowerSavingMode", "powerSaving"));
+                out.put("charging", truthy(bat, "isCharging", "charging"));
                 out.put("chargingType", bat.optString("chargingType"));
             }
 
@@ -293,6 +299,39 @@ public class VivoApi {
         } catch (Exception e) {
             throw new ApiException("解析设备状态失败", false);
         }
+    }
+
+    /**
+     * 逐个尝试候选字段名取第一个有效整数。
+     * 云端字段名在不同 ROM / 接口版本下不一致（batteryCapacity / batteryLevel /
+     * capacity ...），只认一个 key 就会读不到。取不到返回 -1。
+     */
+    private static int firstInt(JSONObject o, String... keys) {
+        for (String k : keys) {
+            if (!o.has(k)) continue;
+            Object v = o.opt(k);
+            if (v == null || v == JSONObject.NULL) continue;
+            if (v instanceof Number) return ((Number) v).intValue();
+            String t = String.valueOf(v).trim().replace("%", "");
+            try {
+                return (int) Double.parseDouble(t);
+            } catch (Exception ignored) {
+            }
+        }
+        return -1;
+    }
+
+    /** 布尔字段可能是 1/"1"/true/"true"，统一判断。 */
+    private static boolean truthy(JSONObject o, String... keys) {
+        for (String k : keys) {
+            if (!o.has(k)) continue;
+            Object v = o.opt(k);
+            if (v == null || v == JSONObject.NULL) continue;
+            if (v instanceof Boolean) return (Boolean) v;
+            String t = String.valueOf(v).trim();
+            if ("1".equals(t) || "true".equalsIgnoreCase(t)) return true;
+        }
+        return false;
     }
 
     /** +8615979633671 → 159****3671 */
