@@ -21,6 +21,10 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # 签名密钥收在 release 环境里，不再用仓库级 secret。
+    # 好处：密钥只对声明了 environment 的 job 可见，其它 workflow 拿不到；
+    # 以后想加审批门禁（必须人工点同意才发 Release），在这个环境上加规则即可。
+    environment: release
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
@@ -86,8 +90,28 @@ jobs:
       - name: 还原签名密钥
         run: |
           # 用固定的签名，保证每次构建出的包能互相覆盖安装
+          # 密钥来自 release 环境的环境级 secret KEYSTORE_BASE64
+          if [ -z "${{ secrets.KEYSTORE_BASE64 }}" ]; then
+            echo "::error::没有拿到 KEYSTORE_BASE64，检查 release 环境的 secret"
+            exit 1
+          fi
           mkdir -p secrets
-          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > secrets/release.keystore
+          printf '%s' "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > secrets/release.keystore
+          if [ ! -s secrets/release.keystore ]; then
+            echo "::error::解出的密钥为空"
+            exit 1
+          fi
+          # 校验确实是那把密钥，防止配错 secret 造成签名漂移
+          EXPECT="75:6D:5E:C4:05:08:4E:67:FF:59:69:8C:89:0A:F7:D0:3D:CB:26:54:3E:0B:3F:53:41:04:B6:00:C4:49:A8:00"
+          GOT=$(keytool -list -v -keystore secrets/release.keystore \
+                  -storepass devicemap \
+                  -alias devicemap 2>/dev/null \
+                | grep -i "SHA256:" | head -1 | sed 's/.*SHA256: *//' | tr -d ' ')
+          echo "密钥指纹: $GOT"
+          if [ "$GOT" != "$(echo $EXPECT | tr -d ' ')" ]; then
+            echo "::error::签名密钥指纹不符，拒绝用错误的密钥构建"
+            exit 1
+          fi
           ls -la secrets/release.keystore
 
       - name: 构建 APK
