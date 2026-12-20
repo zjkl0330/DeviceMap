@@ -235,6 +235,35 @@ public class LocalServer {
                 json(ok().put("version", "2.0.0"));
                 return;
             }
+            if (p.equals("/api/debug/raw")) {
+                // 调试：把 vivo devicestatus 的原始返回打出来，核对真实字段名
+                try {
+                    JSONObject acc = store.currentAccount();
+                    VivoApi api = new VivoApi(store);
+                    JSONArray devs = api.devices();
+                    if (devs.length() == 0) {
+                        json(new JSONObject().put("ok", false).put("error", "没有设备"));
+                        return;
+                    }
+                    JSONObject raw = api.rawStatus(devs.optJSONObject(0));
+                    json(new JSONObject().put("ok", true).put("raw", raw));
+                } catch (Exception e) {
+                    json(new JSONObject().put("ok", false)
+                            .put("error", String.valueOf(e.getMessage())));
+                }
+                return;
+            }
+            if (p.equals("/api/debug/oppo")) {
+                // 调试：OPPO 设备列表原始返回，核对电量字段名
+                try {
+                    JSONArray raw = oppoApi.devices();
+                    json(new JSONObject().put("ok", true).put("raw", raw));
+                } catch (Exception e) {
+                    json(new JSONObject().put("ok", false)
+                            .put("error", String.valueOf(e.getMessage())));
+                }
+                return;
+            }
             if (p.equals("/api/state")) {
                 boolean force = query.contains("force=1");
                 json(ok().put("data", snapshot(force)));

@@ -235,6 +235,25 @@ public class VivoApi {
         }
     }
 
+    /**
+     * 调试用：返回 devicestatus 的原始 JSON。
+     * 云端字段名没有公开文档，各版本还不一致，只能把原始返回打出来核对。
+     */
+    public JSONObject rawStatus(JSONObject dev) throws ApiException {
+        String form = "version=" + enc(String.valueOf(dev.opt("version")))
+                + "&model=" + enc(dev.optString("model"))
+                + "&imei=" + enc(dev.optString("imei"))
+                + "&round=0&source=devicepage"
+                + "&emmcId=" + enc(dev.optString("emmcId"));
+        try {
+            return new JSONObject(request("/findphone/devicestatus", form, "POST"));
+        } catch (ApiException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new ApiException("读取原始状态失败", false);
+        }
+    }
+
     /** 单设备实时状态（含经纬度）。 */
     public JSONObject status(JSONObject dev) throws ApiException {
         String form = "version=" + enc(String.valueOf(dev.opt("version")))
